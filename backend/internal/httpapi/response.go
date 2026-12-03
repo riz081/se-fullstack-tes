@@ -6,12 +6,12 @@ import (
 )
 
 type ErrorDetail struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Available *int   `json:"available,omitempty"`
-	SKU       string `json:"sku,omitempty"`
+	Code      string   `json:"code"`
+	Message   string   `json:"message"`
+	Available *int     `json:"available,omitempty"`
+	SKU       string   `json:"sku,omitempty"`
+	Details   []string `json:"details,omitempty"`
 }
-
 type ErrorEnvelope struct {
 	Error ErrorDetail `json:"error"`
 }

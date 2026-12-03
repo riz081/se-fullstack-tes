@@ -30,5 +30,10 @@ func NewRouter(s *store.Store) http.Handler {
 	r.Post("/api/products/{id}/stock", productHandler.AdjustStock)
 	r.Get("/api/products/{id}/movements", productHandler.ListMovements)
 
+	orderHandler := NewOrderHandler(s)
+	r.Post("/api/orders", orderHandler.Create)
+	r.Get("/api/orders/{id}", orderHandler.Get)
+	r.Post("/api/orders/{id}/cancel", orderHandler.Cancel)
+
 	return r
 }
