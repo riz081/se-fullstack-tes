@@ -1,16 +1,29 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { listAllProducts } from '../api/client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError, deleteProduct, listAllProducts } from '../api/client';
+import type { Product } from '../api/types';
+import { AdjustStockDialog } from '../components/AdjustStockDialog';
+import { MovementHistoryDialog } from '../components/MovementHistoryDialog';
+import { ProductFormDialog } from '../components/ProductFormDialog';
 import { useDebounce } from '../hooks/useDebounce';
 import { formatIDR, formatRelativeTime } from '../utils/format';
 
 type ProductFilter = 'all' | 'active' | 'inactive' | 'low';
 
 export function ProductsPage() {
+  const queryClient = useQueryClient();
+
   const [searchInput, setSearchInput] = useState('');
   const [filter, setFilter] = useState<ProductFilter>('all');
   const [page, setPage] = useState(1);
   const pageSize = 10;
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [formProduct, setFormProduct] = useState<Product | null>(null);
+  const [adjustProduct, setAdjustProduct] = useState<Product | null>(null);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const debouncedSearch = useDebounce(searchInput, 300);
 
@@ -30,6 +43,29 @@ export function ProductsPage() {
     queryFn: () => listAllProducts(),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => deleteProduct(id),
+    onMutate: (id) => {
+      setDeletingId(id);
+      setActionError(null);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+    onError: (err: unknown) => {
+      if (err instanceof ApiError) {
+        setActionError(`${err.code}: ${err.message}`);
+      } else if (err instanceof Error) {
+        setActionError(err.message);
+      } else {
+        setActionError('Failed to delete product');
+      }
+    },
+    onSettled: () => {
+      setDeletingId(null);
+    },
+  });
+
   const summary = useMemo(() => {
     const totalProducts = allProductsForSummary.length;
     let activeProducts = 0;
@@ -37,21 +73,12 @@ export function ProductsPage() {
     let lowStockCount = 0;
 
     for (const p of allProductsForSummary) {
-      if (p.is_active) {
-        activeProducts += 1;
-      }
+      if (p.is_active) activeProducts += 1;
       totalStockValue += p.price * p.stock;
-      if (p.stock <= 10) {
-        lowStockCount += 1;
-      }
+      if (p.stock <= 10) lowStockCount += 1;
     }
 
-    return {
-      totalProducts,
-      activeProducts,
-      totalStockValue,
-      lowStockCount,
-    };
+    return { totalProducts, activeProducts, totalStockValue, lowStockCount };
   }, [allProductsForSummary]);
 
   const filteredProducts = useMemo(() => {
@@ -71,19 +98,35 @@ export function ProductsPage() {
   const start = (page - 1) * pageSize;
   const visibleProducts = filteredProducts.slice(start, start + pageSize);
 
-  const handleSearchChange = (value: string) => {
-    setSearchInput(value);
-    setPage(1);
+  const handleOpenCreate = () => {
+    setActionError(null);
+    setFormProduct(null);
+    setFormOpen(true);
   };
 
-  const handleFilterChange = (value: ProductFilter) => {
-    setFilter(value);
-    setPage(1);
+  const handleOpenEdit = (product: Product) => {
+    setActionError(null);
+    setFormProduct(product);
+    setFormOpen(true);
+  };
+
+  const handleDelete = (product: Product) => {
+    setActionError(null);
+    const confirmed = window.confirm(`Delete product ${product.sku} (${product.name})?`);
+    if (!confirmed) return;
+    deleteMutation.mutate(product.id);
   };
 
   return (
     <section>
-      <h1>Products</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1>Products</h1>
+        <button type="button" onClick={handleOpenCreate}>
+          Add Product
+        </button>
+      </div>
+
+      {actionError && <p role="alert">{actionError}</p>}
 
       <dl style={{ display: 'flex', gap: '2rem', marginBottom: '1.5rem' }}>
         <div>
@@ -111,7 +154,10 @@ export function ProductsPage() {
             id="product-search"
             type="search"
             value={searchInput}
-            onChange={(e) => handleSearchChange(e.target.value)}
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              setPage(1);
+            }}
             placeholder="SKU or product name..."
           />
         </div>
@@ -121,7 +167,10 @@ export function ProductsPage() {
           <select
             id="product-filter"
             value={filter}
-            onChange={(e) => handleFilterChange(e.target.value as ProductFilter)}
+            onChange={(e) => {
+              setFilter(e.target.value as ProductFilter);
+              setPage(1);
+            }}
           >
             <option value="all">All</option>
             <option value="active">Active</option>
@@ -157,24 +206,58 @@ export function ProductsPage() {
               </tr>
             </thead>
             <tbody>
-              {visibleProducts.map((product) => (
-                <tr key={product.id}>
-                  <td>{product.sku}</td>
-                  <td>{product.name}</td>
-                  <td>{formatIDR(product.price)}</td>
-                  <td>{product.stock}</td>
-                  <td>{product.is_active ? 'Active' : 'Inactive'}</td>
-                  <td>{formatRelativeTime(product.last_movement_at)}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.25rem' }}>
-                      <button type="button">Adjust</button>
-                      <button type="button">History</button>
-                      <button type="button">Edit</button>
-                      <button type="button">Delete</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {visibleProducts.map((product) => {
+                const isDeleting = deletingId === product.id;
+                return (
+                  <tr key={product.id}>
+                    <td>{product.sku}</td>
+                    <td>{product.name}</td>
+                    <td>{formatIDR(product.price)}</td>
+                    <td>{product.stock}</td>
+                    <td>{product.is_active ? 'Active' : 'Inactive'}</td>
+                    <td>{formatRelativeTime(product.last_movement_at)}</td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '0.25rem' }}>
+                        <button
+                          type="button"
+                          aria-label={`Adjust ${product.sku}`}
+                          onClick={() => {
+                            setActionError(null);
+                            setAdjustProduct(product);
+                          }}
+                        >
+                          Adjust
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`History ${product.sku}`}
+                          onClick={() => {
+                            setActionError(null);
+                            setHistoryProduct(product);
+                          }}
+                        >
+                          History
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${product.sku}`}
+                          onClick={() => handleOpenEdit(product)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${product.sku}`}
+                          disabled={isDeleting}
+                          onClick={() => handleDelete(product)}
+                        >
+                          {isDeleting ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
 
@@ -198,6 +281,33 @@ export function ProductsPage() {
             </button>
           </div>
         </>
+      )}
+
+      {formOpen && (
+        <ProductFormDialog
+          open={formOpen}
+          product={formProduct}
+          onClose={() => {
+            setFormOpen(false);
+            setFormProduct(null);
+          }}
+        />
+      )}
+
+      {adjustProduct !== null && (
+        <AdjustStockDialog
+          open={true}
+          product={adjustProduct}
+          onClose={() => setAdjustProduct(null)}
+        />
+      )}
+
+      {historyProduct !== null && (
+        <MovementHistoryDialog
+          open={true}
+          product={historyProduct}
+          onClose={() => setHistoryProduct(null)}
+        />
       )}
     </section>
   );
