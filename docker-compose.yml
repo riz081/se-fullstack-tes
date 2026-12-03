@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: stockflow
       POSTGRES_PASSWORD: stockflow
     ports:
-      - "5432:5432"
+      - "5444:5432"
     volumes:
       - stockflow_pgdata:/var/lib/postgresql/data
     healthcheck:
