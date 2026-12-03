@@ -50,16 +50,23 @@ export function ProductsPage() {
       setActionError(null);
     },
     onSuccess: async () => {
+      setPage(1);
       await queryClient.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (err: unknown) => {
-      if (err instanceof ApiError) {
-        setActionError(`${err.code}: ${err.message}`);
+      let message = 'Failed to delete product. Please try again.';
+
+      if (err instanceof ApiError && err.code === 'PRODUCT_HAS_HISTORY') {
+        message =
+          'This product cannot be deleted because it has stock movement history ' +
+          'from stock adjustments or transactions. This history must be preserved.\n\n' +
+          'To deactivate this product, click Edit, uncheck Active, then click Save.';
       } else if (err instanceof Error) {
-        setActionError(err.message);
-      } else {
-        setActionError('Failed to delete product');
+        message = err.message;
       }
+
+      setActionError(message);
+      window.alert(message);
     },
     onSettled: () => {
       setDeletingId(null);

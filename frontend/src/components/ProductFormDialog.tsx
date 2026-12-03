@@ -69,7 +69,7 @@ export function ProductFormDialog({ open, product, onClose }: ProductFormDialogP
     e.preventDefault();
     setFormError(null);
 
-    const trimmedSku = sku.trim();
+    const trimmedSku = product ? product.sku : sku.trim();
     const trimmedName = name.trim();
     const parsedPrice = Number(price);
 
@@ -109,8 +109,12 @@ export function ProductFormDialog({ open, product, onClose }: ProductFormDialogP
             type="text"
             value={sku}
             onChange={(e) => setSku(e.target.value)}
-            disabled={mutation.isPending}
-          />
+            disabled={isEditMode || mutation.isPending}
+            aria-describedby="product-sku-help"
+            />
+            <small id="product-sku-help">
+                SKU is only defined when creating a product and cannot be changed.
+            </small>
         </div>
 
         <div>
