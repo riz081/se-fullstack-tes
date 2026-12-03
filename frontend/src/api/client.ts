@@ -79,6 +79,27 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
+export async function listAllProducts(search?: string): Promise<Product[]> {
+  const limit = 100;
+  const firstPage = await listProducts({ search, page: 1, limit });
+  const allProducts: Product[] = [...firstPage.data];
+
+  const totalPages = Math.ceil(firstPage.total / limit);
+  if (totalPages > 1) {
+    const remainingPromises: Promise<ProductListResponse>[] = [];
+    for (let page = 2; page <= totalPages; page++) {
+      remainingPromises.push(listProducts({ search, page, limit }));
+    }
+    const remainingPages = await Promise.all(remainingPromises);
+    for (const res of remainingPages) {
+      allProducts.push(...res.data);
+    }
+  }
+
+  return allProducts;
+}
+
+
 export function listProducts(params: { search?: string; page?: number; limit?: number } = {}): Promise<ProductListResponse> {
   const searchParams = new URLSearchParams();
   if (params.search && params.search.trim() !== '') {
