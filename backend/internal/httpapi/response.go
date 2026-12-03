@@ -6,8 +6,10 @@ import (
 )
 
 type ErrorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Available *int   `json:"available,omitempty"`
+	SKU       string `json:"sku,omitempty"`
 }
 
 type ErrorEnvelope struct {
@@ -26,5 +28,11 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 			Code:    code,
 			Message: message,
 		},
+	})
+}
+
+func WriteErrorDetail(w http.ResponseWriter, status int, detail ErrorDetail) {
+	WriteJSON(w, status, ErrorEnvelope{
+		Error: detail,
 	})
 }

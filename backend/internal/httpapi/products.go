@@ -164,3 +164,80 @@ func parseIDParam(r *http.Request) (int64, error) {
 	}
 	return id, nil
 }
+
+type StockAdjustmentResponse struct {
+	Movement domain.StockMovement `json:"movement"`
+	Stock    int                  `json:"stock"`
+}
+
+type MovementListResponse struct {
+	Data []domain.StockMovement `json:"data"`
+}
+
+func (h *ProductHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r)
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, "INVALID_ID", "Invalid product ID")
+		return
+	}
+
+	var input domain.StockAdjustmentInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		WriteError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON payload")
+		return
+	}
+
+	input.Type = strings.TrimSpace(input.Type)
+	input.Note = strings.TrimSpace(input.Note)
+
+	if (input.Type != "in" && input.Type != "out") || input.Qty <= 0 {
+		WriteError(w, http.StatusBadRequest, "INVALID_INPUT", "Type must be 'in' or 'out' and qty must be greater than 0")
+		return
+	}
+
+	movement, newStock, err := h.store.AdjustStock(r.Context(), id, input)
+	if err != nil {
+		var stockErr *domain.InsufficientStockError
+		switch {
+		case errors.Is(err, domain.ErrProductNotFound):
+			WriteError(w, http.StatusNotFound, "NOT_FOUND", "Product not found")
+		case errors.As(err, &stockErr):
+			avail := stockErr.Available
+			WriteErrorDetail(w, http.StatusConflict, ErrorDetail{
+				Code:      "INSUFFICIENT_STOCK",
+				Message:   "Insufficient stock",
+				Available: &avail,
+			})
+		default:
+			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal server error")
+		}
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, StockAdjustmentResponse{
+		Movement: movement,
+		Stock:    newStock,
+	})
+}
+
+func (h *ProductHandler) ListMovements(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r)
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, "INVALID_ID", "Invalid product ID")
+		return
+	}
+
+	movements, err := h.store.ListMovements(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, domain.ErrProductNotFound) {
+			WriteError(w, http.StatusNotFound, "NOT_FOUND", "Product not found")
+			return
+		}
+		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal server error")
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, MovementListResponse{
+		Data: movements,
+	})
+}
