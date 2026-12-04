@@ -326,3 +326,7 @@ Concurrent cancellation requests for the same order are serialized by the order 
 - Frontend unit tests focus on validation; browser coverage is a small smoke test.
 - Production deployment requires static frontend hosting, SPA fallback, and API routing.
 - Bonus features are outside the submission scope.
+
+## Time spent
+
+Approximately 5 hours of focused work, excluding breaks and sleep.
