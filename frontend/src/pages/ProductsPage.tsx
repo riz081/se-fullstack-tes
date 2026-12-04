@@ -66,7 +66,6 @@ export function ProductsPage() {
       }
 
       setActionError(message);
-      window.alert(message);
     },
     onSettled: () => {
       setDeletingId(null);
